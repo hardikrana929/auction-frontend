@@ -39,7 +39,11 @@ export function PlayerDetailsCard({ player, onTheBlock }) {
         <div className="flex flex-col gap-4 sm:flex-row lg:flex-col xl:flex-col">
           <div className="mx-auto h-56 w-full shrink-0 overflow-hidden rounded-2xl bg-slate-100 sm:w-48 lg:w-full xl:h-70 xl:w-70 dark:bg-slate-800">
             {photo ? (
-              <img src={photo} alt={fullName(player)} className="h-full w-full object-cover object-center" />
+              <img
+                src={photo}
+                alt={fullName(player)}
+                className="h-full w-full oFbject-cover object-center"
+              />
             ) : (
               <div className="grid h-full place-items-center text-6xl text-slate-300 dark:text-slate-600">
                 <FiUser />
@@ -67,14 +71,24 @@ export function PlayerDetailsCard({ player, onTheBlock }) {
             </p>
             <dl className="mt-4 grid grid-cols-2 gap-2 text-sm">
               <Fact label="Age" value={player.age || "—"} />
-              <Fact label="Experience" value={`${player.experience || 0} yrs`} />
+              <Fact
+                label="Experience"
+                value={`${player.experience || 0} yrs`}
+              />
               <Fact label="Batting" value={player.battingHand} />
               <Fact label="Bowling" value={player.bowlingStyle} />
-              <Fact label="Opening bid" value={<Money value={player.basePrice} />} />
-              {player.contactNo && <Fact label="Contact" value={player.contactNo} />}
+              <Fact
+                label="Opening bid"
+                value={<Money value={player.basePrice} />}
+              />
+              {player.contactNo && (
+                <Fact label="Contact" value={player.contactNo} />
+              )}
             </dl>
             {player.bio && (
-              <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">{player.bio}</p>
+              <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
+                {player.bio}
+              </p>
             )}
           </div>
         </div>
@@ -93,7 +107,15 @@ function Fact({ label, value }) {
 }
 
 /* --------------------------------------------------------------- bidding */
-export function BiddingPanel({ bidding, onTheBlock, paused, busy, onRaise, onUndo, canUndo }) {
+export function BiddingPanel({
+  bidding,
+  onTheBlock,
+  paused,
+  busy,
+  onRaise,
+  onUndo,
+  canUndo,
+}) {
   return (
     <section className="surface-card p-5">
       <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400">
@@ -125,7 +147,8 @@ export function BiddingPanel({ bidding, onTheBlock, paused, busy, onRaise, onUnd
       </div>
       {onTheBlock && (
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-          Next bid will be <Money value={bidding.nextBid} className="font-bold" />
+          Next bid will be{" "}
+          <Money value={bidding.nextBid} className="font-bold" />
         </p>
       )}
     </section>
@@ -161,74 +184,99 @@ function Figure({ label, children, tone }) {
  * The server recalculates for every new player, so the team is back to normal
  * as soon as the next player comes.
  */
-export function TeamBuyList({ teams, onTheBlock, busy, paused, currentBid, onBuy }) {
+
+export function TeamBuyList({
+  teams,
+  onTheBlock,
+  busy,
+  paused,
+  currentBid,
+  onBuy,
+}) {
+  // Temporarily hide teams that cannot buy the current player.
+  // When the player changes and eligibility is recalculated,
+  // those teams can automatically appear again.
+  const visibleTeams = teams.filter((team) => !onTheBlock || team.canBuy);
+
   return (
     <section className="surface-card p-5">
       <h2 className="mb-3 text-sm font-bold text-slate-500 dark:text-slate-400">
         Team list
       </h2>
+
       {teams.length === 0 ? (
         <p className="text-sm text-slate-500 dark:text-slate-400">
           No approved teams yet.
         </p>
+      ) : visibleTeams.length === 0 ? (
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          No teams can afford or buy this player right now.
+        </p>
       ) : (
         <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-          {teams.map((team) => {
-            const out = onTheBlock && !team.canBuy; // temporarily out for this player
-            const disabled = !team.canBuy || paused || busy;
+          {visibleTeams.map((team) => {
+            const disabled = paused || busy;
             const logo = toImageUrl(team.logo);
+
             return (
-              <li
-                key={team._id}
-                className={`py-3 transition-opacity ${out ? "opacity-55 grayscale" : ""}`}
-                aria-disabled={out}
-              >
+              <li key={team._id} className="py-3 transition-opacity">
                 <div className="flex flex-wrap items-center gap-3">
                   <div className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-slate-100 text-sm font-black text-slate-500 dark:bg-slate-800">
-                    {logo ? <img src={logo} alt="" className="h-full w-full object-cover" /> : team.name.slice(0, 1)}
+                    {logo ? (
+                      <img
+                        src={logo}
+                        alt=""
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      team.name.slice(0, 1)
+                    )}
                   </div>
+
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-bold text-slate-900 dark:text-white">{team.name}</p>
+                    <p className="truncate font-bold text-slate-900 dark:text-white">
+                      {team.name}
+                    </p>
+
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       {team.playersCount}/{team.maxPlayers} players
-                      {team.slotsNeeded > 0 && ` · needs ${team.slotsNeeded} more`}
+                      {team.slotsNeeded > 0 &&
+                        ` · needs ${team.slotsNeeded} more`}
                     </p>
                   </div>
-                  {out ? (
-                    <span className="rounded-full bg-slate-200 px-3 py-1 text-xs font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-300">
-                      Out for this player
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onBuy(team)}
-                      disabled={disabled}
-                      title={team.canBuy ? `Sell at ${formatCurrency(currentBid)}` : team.reason}
-                      className="primary-btn disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      Buy player
-                    </button>
-                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => onBuy(team)}
+                    disabled={disabled}
+                    title={`Sell at ${formatCurrency(currentBid)}`}
+                    className="primary-btn disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Buy player
+                  </button>
                 </div>
 
                 <dl className="mt-2 grid grid-cols-3 gap-2 pl-[3.25rem]">
                   <Figure label="Purse left">
                     <Money value={team.remainingBudget} />
                   </Figure>
-                  <Figure label={team.slotsAfter > 0 ? `Reserved (${team.slotsAfter} more)` : "Reserved"}>
+
+                  <Figure
+                    label={
+                      team.slotsAfter > 0
+                        ? `Reserved (${team.slotsAfter} more)`
+                        : "Reserved"
+                    }
+                  >
                     <Money value={team.reserve} />
                   </Figure>
-                  <Figure label={onTheBlock ? "Max bid" : "Max bid (next)"} tone={out ? "warn" : undefined}>
+
+                  <Figure label={onTheBlock ? "Max bid" : "Max bid (next)"}>
                     <Money value={team.maxBid} />
                   </Figure>
                 </dl>
 
-                {out && (
-                  <p className="mt-1 pl-[3.25rem] text-xs font-semibold text-red-600 dark:text-red-400">
-                    {team.reason}
-                  </p>
-                )}
-                {onTheBlock && team.canBuy && (
+                {onTheBlock && (
                   <p className="mt-1 pl-[3.25rem] text-xs text-emerald-600 dark:text-emerald-400">
                     Purse after buying: <Money value={team.balanceAfter} />
                   </p>
@@ -250,7 +298,9 @@ export function BidHistoryList({ bids }) {
         Bidding history of this player
       </h2>
       {bids.length === 0 ? (
-        <p className="text-sm text-slate-500 dark:text-slate-400">No raises yet.</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          No raises yet.
+        </p>
       ) : (
         <ol className="max-h-64 space-y-1 overflow-y-auto">
           {bids.map((bid, index) => (
@@ -275,16 +325,23 @@ export function RecentSales({ sales, canRollback, busy, onRollback }) {
   if (!sales.length) return null;
   return (
     <section className="surface-card p-5">
-      <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400">Recent sales</h2>
+      <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400">
+        Recent sales
+      </h2>
       <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
         Sold to the wrong team? Roll back to return the money to that team and
         sell the player again.
       </p>
       <ul className="divide-y divide-slate-100 dark:divide-slate-800">
         {sales.map((sale) => (
-          <li key={sale.player._id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+          <li
+            key={sale.player._id}
+            className="flex flex-wrap items-center gap-3 py-2.5 text-sm"
+          >
             <div className="min-w-0 flex-1">
-              <p className="truncate font-bold text-slate-900 dark:text-white">{fullName(sale.player)}</p>
+              <p className="truncate font-bold text-slate-900 dark:text-white">
+                {fullName(sale.player)}
+              </p>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {sale.team?.name || "Team"} · <Money value={sale.price} />
               </p>
@@ -294,7 +351,11 @@ export function RecentSales({ sales, canRollback, busy, onRollback }) {
               onClick={() => onRollback(sale)}
               disabled={!canRollback || busy}
               className="secondary-btn disabled:cursor-not-allowed disabled:opacity-40"
-              title={canRollback ? "Undo this sale" : "Only possible while the auction is live"}
+              title={
+                canRollback
+                  ? "Undo this sale"
+                  : "Only possible while the auction is live"
+              }
             >
               <FiRotateCcw /> Roll back
             </button>
