@@ -2,6 +2,7 @@ import GlassSelect from "../../components/GlassSelect";
 import { useConfirmDialog } from "../../context/ConfirmDialogContext";
 import { useEffect, useMemo, useState } from "react";
 import {
+  FiDownload,
   FiFileText,
   FiLink,
   FiPlus,
@@ -12,6 +13,8 @@ import {
 } from "react-icons/fi";
 import toast from "react-hot-toast";
 import { getAuctions } from "../../api/auctionApi";
+import { exportPlayers } from "../../api/playerApi";
+import { saveBlob } from "../../utils/download";
 import { getTeamsByAuction } from "../../api/teamApi";
 import {
   PlayerFormatModal,
@@ -45,6 +48,7 @@ export default function PlayerManagement() {
   const [status, setStatus] = useState("");
   const [source, setSource] = useState("");
   const [linkOpen, setLinkOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState(null);
   const [selected, setSelected] = useState(null);
@@ -85,6 +89,22 @@ export default function PlayerManagement() {
   useEffect(() => {
     loadAuctions();
   }, []);
+  // Exports what the screen shows: the same auction, status, source and search.
+  const exportToExcel = async () => {
+    if (!auctionId) return;
+    setExporting(true);
+    try {
+      const blob = await exportPlayers(auctionId, { status, source, search: search.trim() });
+      const name = (auctions.find((a) => a._id === auctionId)?.name || "auction").replace(/[^a-z0-9]+/gi, "-");
+      saveBlob(blob, `${name}-players.xlsx`);
+      toast.success("Players exported.");
+    } catch (e) {
+      toast.error(e.response?.status === 403 ? "You cannot export this auction." : "Unable to export the players.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   useEffect(() => {
     loadPlayers();
     // Teams of this auction fill the "Team" dropdown of the edit-player form.
@@ -238,6 +258,14 @@ export default function PlayerManagement() {
             title="Add many players at once from an Excel file"
           >
             <FiUploadCloud /> Import player
+          </button>
+          <button
+            className="secondary-btn w-full sm:w-fit"
+            onClick={exportToExcel}
+            disabled={!auctionId || exporting}
+            title="Download the players shown here as an Excel file"
+          >
+            <FiDownload /> {exporting ? "Exporting…" : "Export"}
           </button>
           <button
             className="primary-btn w-full sm:w-fit"

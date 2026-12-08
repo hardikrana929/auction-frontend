@@ -1,17 +1,20 @@
 import GlassSelect from "../../components/GlassSelect";
 import { useConfirmDialog } from "../../context/ConfirmDialogContext";
 import { useEffect, useMemo, useState } from "react";
-import { FiPlus, FiRefreshCw, FiSearch, FiUsers } from "react-icons/fi";
+import { FiDownload, FiFileText, FiPlus, FiRefreshCw, FiSearch, FiUploadCloud, FiUsers } from "react-icons/fi";
 import toast from "react-hot-toast";
 import { getAuctions } from "../../api/auctionApi";
 import {
   createTeam,
   deleteTeam,
+  exportTeams,
   getTeamsByAuction,
   updateTeam,
   updateTeamStatus,
 } from "../../api/teamApi";
 import TeamCard from "../../components/team/TeamCard";
+import { TeamFormatModal, TeamImportModal } from "../../components/team/TeamImport";
+import { saveBlob } from "../../utils/download";
 import TeamForm from "../../components/team/TeamForm";
 import EmptyState from "../../components/EmptyState";
 import ErrorState from "../../components/ErrorState";
@@ -31,6 +34,9 @@ export default function TeamManagement() {
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState(null);
   const [selected, setSelected] = useState(null);
+  const [formatOpen, setFormatOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const loadAuctions = async () => {
     try {
@@ -65,6 +71,21 @@ export default function TeamManagement() {
   useEffect(() => {
     loadAuctions();
   }, []);
+
+  const exportToExcel = async () => {
+    if (!auctionId) return;
+    setExporting(true);
+    try {
+      const blob = await exportTeams(auctionId);
+      const name = (auctions.find((a) => a._id === auctionId)?.name || "auction").replace(/[^a-z0-9]+/gi, "-");
+      saveBlob(blob, `${name}-teams.xlsx`);
+      toast.success("Teams exported.");
+    } catch (e) {
+      toast.error(e.response?.status === 403 ? "You cannot export this auction." : "Unable to export the teams.");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   useEffect(() => {
     loadTeams();
@@ -181,16 +202,50 @@ export default function TeamManagement() {
             Create, review and manage teams registered for each auction.
           </p>
         </div>
-        <button
-          className="primary-btn w-full sm:w-fit"
-          onClick={() => {
-            setEditing(null);
-            setShowForm(true);
-          }}
-        >
-          <FiPlus /> Create team
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            className="secondary-btn w-full sm:w-fit"
+            onClick={() => setFormatOpen(true)}
+            title="See which columns the Excel file needs"
+          >
+            <FiFileText /> File format
+          </button>
+          <button
+            className="secondary-btn w-full sm:w-fit"
+            onClick={() => setImportOpen(true)}
+            disabled={!auctionId}
+            title="Add many teams at once from an Excel file"
+          >
+            <FiUploadCloud /> Import team
+          </button>
+          <button
+            className="secondary-btn w-full sm:w-fit"
+            onClick={exportToExcel}
+            disabled={!auctionId || exporting}
+            title="Download the teams and their squads as an Excel file"
+          >
+            <FiDownload /> {exporting ? "Exporting…" : "Export"}
+          </button>
+          <button
+            className="primary-btn w-full sm:w-fit"
+            onClick={() => {
+              setEditing(null);
+              setShowForm(true);
+            }}
+          >
+            <FiPlus /> Create team
+          </button>
+        </div>
       </div>
+
+      {formatOpen && <TeamFormatModal onClose={() => setFormatOpen(false)} />}
+      {importOpen && auctionId && (
+        <TeamImportModal
+          auction={auctions.find((a) => a._id === auctionId) || { _id: auctionId, name: "Auction" }}
+          onClose={() => setImportOpen(false)}
+          onImported={() => loadTeams()}
+        />
+      )}
 
       <div className="surface-card mb-6 grid gap-4 p-4 lg:grid-cols-[minmax(220px,1fr)_minmax(220px,1fr)_auto]">
         <div>

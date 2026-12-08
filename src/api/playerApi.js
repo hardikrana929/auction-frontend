@@ -59,3 +59,13 @@ export const importPlayers = async (auctionId, file) => {
   });
   return response.data;
 };
+
+/** Players of an auction as an .xlsx Blob. Filters are the same as the list screen. */
+export const exportPlayers = async (auctionId, { status, source, search } = {}) =>
+  (
+    await api.get(`/api/players/export/${auctionId}`, {
+      params: { status: status || undefined, source: source || undefined, search: search || undefined },
+      responseType: "blob",
+      timeout: 60000,
+    })
+  ).data;
