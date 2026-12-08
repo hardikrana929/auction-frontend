@@ -9,6 +9,7 @@ import {
 
 import { useAuth } from "../hooks/useAuth";
 import PageLoader from "../components/PageLoader";
+import { roleLabel } from "../utils/roles";
 
 export default function Profile() {
   const { user, loading } = useAuth();
@@ -34,7 +35,7 @@ export default function Profile() {
 
   const name = user.name || user.fullName || user.username || "User";
   const email = user.email || "—";
-  const role = user.role || "user";
+  const role = roleLabel(user.role || "user"); // Super Admin / Admin / User
   const userId = user._id || user.id || "—";
   const isActive = user.isActive !== false;
   const accountStatus = isActive ? "Active" : "Inactive";

@@ -44,6 +44,7 @@ import {
   TeamBuyList,
 } from "../components/control/ControlParts";
 import { copyText } from "../utils/clipboard";
+import { applyBidToTeams } from "../utils/teamEligibility";
 
 const MODES = [
   { value: "order", label: "By order" },
@@ -65,7 +66,7 @@ const MODES = [
 export default function AdminAuctionControl() {
   const { auctionId } = useParams();
   const { confirm } = useConfirmDialog();
-  const { data, loading, error, reload, connected } =
+  const { data, loading, error, reload, connected, patch, suppressEvents } =
     useControlDashboard(auctionId);
 
   const [busy, setBusy] = useState(false);
@@ -79,13 +80,23 @@ export default function AdminAuctionControl() {
   const bidding = data?.bidding || { bids: [], currentBid: 0 };
   const mode = auction?.playerSelectionMode || "order";
 
-  const run = async (action, successMessage) => {
+  /*
+   * Runs an action. For raising / undoing a bid the screen is updated at once
+   * from the server's answer (`optimistic`) and the full reload happens in the
+   * background, so the Bidding button is ready again after one request instead
+   * of after request + reload.
+   */
+  const run = async (action, successMessage, { optimistic, background = false } = {}) => {
     if (busy) return;
     setBusy(true);
+    suppressEvents(6000);
     try {
       const result = await action();
+      if (optimistic) patch((current) => optimistic(current, result));
       if (successMessage) toast.success(successMessage(result));
-      await reload({ silent: true });
+      if (background) reload({ silent: true });
+      else await reload({ silent: true });
+      suppressEvents(1500);
       return result;
     } catch (e) {
       toast.error(e.response?.data?.message || "Action failed");
@@ -95,6 +106,30 @@ export default function AdminAuctionControl() {
       setBusy(false);
     }
   };
+
+  const showRaise = (current, r) => ({
+    ...current,
+    bidding: {
+      ...current.bidding,
+      currentBid: r.currentBid,
+      nextBid: r.nextBid,
+      increment: r.increment,
+      bids: [{ _id: r.bid?._id || `local-${Date.now()}`, amount: r.currentBid, createdAt: r.bid?.createdAt || new Date().toISOString() }, ...current.bidding.bids],
+    },
+    teams: applyBidToTeams(current.teams, r.currentBid),
+  });
+
+  const showUndo = (current, r) => ({
+    ...current,
+    bidding: {
+      ...current.bidding,
+      currentBid: r.currentBid,
+      nextBid: r.nextBid,
+      increment: r.increment,
+      bids: current.bidding.bids.slice(1),
+    },
+    teams: applyBidToTeams(current.teams, r.currentBid),
+  });
 
   const startLabel = useMemo(
     () => (status === "completed" ? "Make live again" : "Start auction"),
@@ -379,8 +414,8 @@ export default function AdminAuctionControl() {
             paused={paused || !live}
             busy={busy}
             canUndo={bidding.bids.length > 0}
-            onRaise={() => run(() => raiseBid({ auctionId, playerId: player._id }))}
-            onUndo={() => run(() => undoRaise({ auctionId, playerId: player._id }), () => "Last bid removed")}
+            onRaise={() => run(() => raiseBid({ auctionId, playerId: player._id }), null, { optimistic: showRaise, background: true })}
+            onUndo={() => run(() => undoRaise({ auctionId, playerId: player._id }), () => "Last bid removed", { optimistic: showUndo, background: true })}
           />
           <TeamBuyList
             teams={data.teams}

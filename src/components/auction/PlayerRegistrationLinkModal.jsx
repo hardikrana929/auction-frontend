@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  FiArrowLeft,
   FiCheck,
   FiCopy,
+  FiEdit3,
   FiExternalLink,
   FiLink,
   FiRefreshCw,
@@ -19,6 +21,13 @@ import {
   setRegistrationOpen,
 } from "../../api/playerRegistrationApi";
 import { useConfirmDialog } from "../../context/ConfirmDialogContext";
+import RegistrationFormBuilder from "./RegistrationFormBuilder";
+import {
+  defaultFormConfig,
+  toDraft,
+  toPayload,
+  validateDraft,
+} from "../../utils/registrationFormFields";
 
 const errorMessage = (err, fallback) =>
   err?.response?.data?.message || fallback;
@@ -31,6 +40,9 @@ export default function PlayerRegistrationLinkModal({ auction, onClose }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
+  // What the form asks (edited in the builder) and whether the builder is open.
+  const [draft, setDraft] = useState(() => toDraft(defaultFormConfig()));
+  const [editing, setEditing] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -38,6 +50,7 @@ export default function PlayerRegistrationLinkModal({ auction, onClose }) {
     try {
       const result = await getRegistrationLink(auction._id);
       setLink(result.link);
+      setDraft(toDraft(result.link?.form));
     } catch (err) {
       setError(errorMessage(err, "Unable to load the registration link."));
     } finally {
@@ -63,16 +76,36 @@ export default function PlayerRegistrationLinkModal({ auction, onClose }) {
     try {
       const result = await action();
       setLink(result.link);
+      if (result.link?.form) setDraft(toDraft(result.link.form));
       toast.success(result.message || successFallback);
+      return true;
     } catch (err) {
       toast.error(errorMessage(err, "Something went wrong."));
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  const generate = () =>
-    run(() => generateRegistrationLink(auction._id), "Link generated.");
+  // "Generate form link": saves the chosen fields and creates the link.
+  // On an existing link it only updates the form (the link stays the same).
+  const generate = async () => {
+    const problem = validateDraft(draft);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    const ok = await run(
+      () => generateRegistrationLink(auction._id, false, toPayload(draft)),
+      link?.enabled ? "Form updated." : "Link generated.",
+    );
+    if (ok) setEditing(false);
+  };
+
+  const openBuilder = () => {
+    setDraft(toDraft(link?.form));
+    setEditing(true);
+  };
 
   const regenerate = async () => {
     const ok = await confirm({
@@ -118,6 +151,15 @@ export default function PlayerRegistrationLinkModal({ auction, onClose }) {
     }
   };
 
+  const showBuilder = !loading && !error && (!link?.enabled || editing);
+  const formSummary = (() => {
+    const modes = Object.values(link?.form?.fields || {});
+    const required = modes.filter((m) => m === "required").length;
+    const hidden = modes.filter((m) => m === "hidden").length;
+    const custom = link?.form?.customFields?.length || 0;
+    return `${required} required, ${modes.length - required - hidden} optional, ${hidden} hidden${custom ? `, ${custom} custom` : ""}`;
+  })();
+
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(`${shareText} ${url}`)}`;
   const startedNote =
     link && !["draft", "upcoming"].includes(link.auctionStatus)
@@ -134,7 +176,7 @@ export default function PlayerRegistrationLinkModal({ auction, onClose }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="reg-link-title"
-        className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl border border-white/70 bg-white/80 p-5 shadow-2xl backdrop-blur-xl dark:border-white/10 dark:bg-slate-900/80 sm:rounded-3xl sm:p-7"
+        className={`max-h-[92vh] w-full ${showBuilder ? "max-w-2xl" : "max-w-xl"} overflow-y-auto rounded-t-3xl border border-white/70 bg-white/80 p-5 shadow-2xl backdrop-blur-xl dark:border-white/10 dark:bg-slate-900/80 sm:rounded-3xl sm:p-7`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
@@ -158,8 +200,9 @@ export default function PlayerRegistrationLinkModal({ auction, onClose }) {
         </div>
 
         <p className="mt-4 text-sm text-slate-600 dark:text-slate-300">
-          Share one link and players can register themselves — no login needed.
-          Everyone who registers is added to this auction&apos;s player list.
+          {showBuilder
+            ? "Choose what players have to fill in, then generate the form link."
+            : "Share one link and players can register themselves — no login needed. Everyone who registers is added to this auction's player list."}
         </p>
 
         {loading ? (
@@ -173,15 +216,20 @@ export default function PlayerRegistrationLinkModal({ auction, onClose }) {
               Retry
             </button>
           </div>
-        ) : !link?.enabled ? (
-          <div className="mt-6">
-            <button
-              className="primary-btn w-full"
-              onClick={generate}
-              disabled={busy}
-            >
-              <FiLink /> {busy ? "Generating…" : "Generate registration link"}
-            </button>
+        ) : showBuilder ? (
+          <div className="mt-6 space-y-5">
+            <RegistrationFormBuilder draft={draft} onChange={setDraft} disabled={busy} />
+            <div className="flex flex-col gap-2 sm:flex-row">
+              {link?.enabled && (
+                <button className="secondary-btn" onClick={() => { setDraft(toDraft(link.form)); setEditing(false); }} disabled={busy}>
+                  <FiArrowLeft /> Back
+                </button>
+              )}
+              <button className="primary-btn flex-1" onClick={generate} disabled={busy}>
+                <FiLink />{" "}
+                {busy ? "Saving…" : link?.enabled ? "Update form" : "Generate form link"}
+              </button>
+            </div>
           </div>
         ) : (
           <div className="mt-6 space-y-5">
@@ -267,6 +315,16 @@ export default function PlayerRegistrationLinkModal({ auction, onClose }) {
                     link.open ? "left-[1.375rem]" : "left-0.5"
                   }`}
                 />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 rounded-xl bg-white/50 p-4 dark:bg-white/[0.05]">
+              <div>
+                <p className="text-sm font-bold text-slate-900 dark:text-white">Form fields</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{formSummary}</p>
+              </div>
+              <button className="secondary-btn shrink-0" onClick={openBuilder} disabled={busy}>
+                <FiEdit3 /> Customize form
               </button>
             </div>
 

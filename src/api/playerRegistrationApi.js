@@ -6,9 +6,15 @@ import api from "./axios";
 export const getRegistrationLink = async (auctionId) =>
   (await api.get(`/api/players/registration-link/${auctionId}`)).data;
 
-export const generateRegistrationLink = async (auctionId, regenerate = false) =>
-  (await api.post(`/api/players/registration-link/${auctionId}`, { regenerate }))
-    .data;
+// `form` = what the public form asks (see utils/registrationFormFields.js).
+// Sending it to an existing link updates the form and keeps the same link.
+export const generateRegistrationLink = async (auctionId, regenerate = false, form) =>
+  (
+    await api.post(`/api/players/registration-link/${auctionId}`, {
+      regenerate,
+      ...(form ? { form } : {}),
+    })
+  ).data;
 
 export const setRegistrationOpen = async (auctionId, open) =>
   (await api.patch(`/api/players/registration-link/${auctionId}`, { open })).data;

@@ -33,6 +33,8 @@ const BOWLING_STYLES = [
   "Left Arm Chinaman",
   "Does Not Bowl",
 ];
+import { defaultFormConfig } from "../utils/registrationFormFields";
+
 const PERSON_NAME = /^[\p{L}][\p{L} .'\u2019-]*$/u;
 
 const emptyForm = {
@@ -49,6 +51,7 @@ const emptyForm = {
   experience: "",
   specialization: "",
   bio: "",
+  custom: {}, // answers to the organiser's custom fields, by field id
   website: "", // honeypot — real users never see or fill this
 };
 
@@ -58,6 +61,16 @@ const closedMessages = {
   completed: "This auction is over, so registration is closed.",
   cancelled: "This auction was cancelled.",
 };
+
+// A drop-down the organiser made required starts empty so the player must choose;
+// otherwise it keeps its usual default (the server applies the same defaults).
+const withConfigDefaults = (base, config) => ({
+  ...base,
+  gender: config.fields.gender === "required" ? "" : "Male",
+  battingHand: config.fields.battingHand === "required" ? "" : "Right Hand",
+  bowlingStyle: config.fields.bowlingStyle === "required" ? "" : "Does Not Bowl",
+  custom: {},
+});
 
 const digitsOnly = (value) => value.replace(/\D/g, "").slice(0, 10);
 
@@ -131,7 +144,9 @@ export default function PlayerSelfRegistration() {
           status: data.registration.open ? "open" : "closed",
           auction: data.auction,
           closedReason: data.registration.closedReason,
+          form: data.form,
         });
+        if (data.form) setForm((f) => withConfigDefaults(f, data.form));
       })
       .catch((err) => {
         if (!active) return;
@@ -151,7 +166,15 @@ export default function PlayerSelfRegistration() {
     [preview],
   );
 
+  // What the organiser chose for this form (the original form if nothing was customised).
+  const config = state.form || defaultFormConfig();
+  const mode = (key) => config.fields[key] || "optional";
+  const shown = (key) => mode(key) !== "hidden";
+  const need = (key) => mode(key) === "required";
+
   const set = (key, value) => setForm((f) => ({ ...f, [key]: value }));
+  const setCustom = (id, value) =>
+    setForm((f) => ({ ...f, custom: { ...f.custom, [id]: value } }));
 
   const choosePhoto = (event) => {
     const file = event.target.files?.[0];
@@ -179,6 +202,30 @@ export default function PlayerSelfRegistration() {
       !form.role
     ) {
       return "Please fill in all fields marked with *.";
+    }
+    // Fields the organiser made required.
+    const missing = (key, empty) => need(key) && empty;
+    if (
+      missing("photo", !photo) ||
+      missing("whatsappNo", !form.whatsappNo) ||
+      missing("age", form.age === "") ||
+      missing("gender", !form.gender) ||
+      missing("battingHand", !form.battingHand) ||
+      missing("bowlingStyle", !form.bowlingStyle) ||
+      missing("experience", form.experience === "") ||
+      missing("specialization", !form.specialization.trim()) ||
+      missing("bio", !form.bio.trim())
+    ) {
+      return "Please fill in all fields marked with *.";
+    }
+    for (const field of config.customFields) {
+      const value = String(form.custom[field.id] ?? "").trim();
+      if (field.required && !value) {
+        return "Please fill in all fields marked with *.";
+      }
+      if (field.type === "number" && value && !Number.isFinite(Number(value))) {
+        return `${field.label} must be a number.`;
+      }
     }
     if (!PERSON_NAME.test(form.fullName.trim()) || !PERSON_NAME.test(form.lastName.trim())) {
       return "Names may contain letters, spaces, apostrophes, periods and hyphens only.";
@@ -216,6 +263,8 @@ export default function PlayerSelfRegistration() {
 
     const data = new FormData();
     Object.entries(form).forEach(([key, value]) => {
+      if (key === "custom") return;
+      if (key !== "website" && !shown(key)) return; // hidden fields are not part of the form
       if (key === "specialization") {
         value
           .split(",")
@@ -226,7 +275,11 @@ export default function PlayerSelfRegistration() {
         data.append(key, typeof value === "string" ? value.trim() : value);
       }
     });
-    if (photo) data.append("photo", photo);
+    if (photo && shown("photo")) data.append("photo", photo);
+    config.customFields.forEach((field) => {
+      const value = String(form.custom[field.id] ?? "").trim();
+      if (value) data.append(`custom_${field.id}`, value);
+    });
 
     setSubmitting(true);
     try {
@@ -257,7 +310,7 @@ export default function PlayerSelfRegistration() {
   };
 
   const registerAnother = () => {
-    setForm(emptyForm);
+    setForm(withConfigDefaults(emptyForm, config));
     setPhoto(null);
     setPreview("");
     setDone(null);
@@ -374,9 +427,13 @@ export default function PlayerSelfRegistration() {
       {banner}
 
       <form onSubmit={submit} className="surface-card space-y-7 p-5 sm:p-7" noValidate>
-        <div className="grid gap-6 sm:grid-cols-[160px_1fr]">
+        <div className={shown("photo") ? "grid gap-6 sm:grid-cols-[160px_1fr]" : "grid gap-6"}>
+          {shown("photo") && (
           <div className="mx-auto w-40 sm:w-full">
-            <p className="label">Your photo</p>
+            <p className="label">
+              Your photo
+              {need("photo") && <span className="ml-0.5 text-red-500">*</span>}
+            </p>
             <label className="block cursor-pointer">
               <div className="aspect-square overflow-hidden rounded-2xl border-2 border-dashed border-slate-300 bg-white/40 dark:border-white/10 dark:bg-white/[0.05]">
                 {preview ? (
@@ -399,6 +456,7 @@ export default function PlayerSelfRegistration() {
               />
             </label>
           </div>
+          )}
 
           <div className="grid gap-5 sm:grid-cols-2">
             <Field label="First name" required>
@@ -430,7 +488,8 @@ export default function PlayerSelfRegistration() {
                 onChange={(e) => set("contactNo", digitsOnly(e.target.value))}
               />
             </Field>
-            <Field label="WhatsApp number">
+            {shown("whatsappNo") && (
+            <Field label="WhatsApp number" required={need("whatsappNo")}>
               <input
                 className="input"
                 type="tel"
@@ -440,6 +499,7 @@ export default function PlayerSelfRegistration() {
                 onChange={(e) => set("whatsappNo", digitsOnly(e.target.value))}
               />
             </Field>
+          )}
             <Field label="Village / Town" required>
               <input
                 className="input"
@@ -449,7 +509,8 @@ export default function PlayerSelfRegistration() {
                 onChange={(e) => set("villageTown", e.target.value)}
               />
             </Field>
-            <Field label="Age">
+            {shown("age") && (
+            <Field label="Age" required={need("age")}>
               <input
                 className="input"
                 type="number"
@@ -461,6 +522,7 @@ export default function PlayerSelfRegistration() {
                 onChange={(e) => set("age", e.target.value)}
               />
             </Field>
+          )}
           </div>
         </div>
 
@@ -477,40 +539,50 @@ export default function PlayerSelfRegistration() {
               ))}
             </select>
           </Field>
-          <Field label="Gender">
+          {shown("gender") && (
+            <Field label="Gender" required={need("gender")}>
             <select
               className="input"
               value={form.gender}
               onChange={(e) => set("gender", e.target.value)}
             >
+              {need("gender") && <option value="">Select gender</option>}
               {GENDERS.map((v) => (
                 <option key={v}>{v}</option>
               ))}
             </select>
           </Field>
-          <Field label="Batting hand">
+          )}
+          {shown("battingHand") && (
+            <Field label="Batting hand" required={need("battingHand")}>
             <select
               className="input"
               value={form.battingHand}
               onChange={(e) => set("battingHand", e.target.value)}
             >
+              {need("battingHand") && <option value="">Select batting hand</option>}
               {BATTING_HANDS.map((v) => (
                 <option key={v}>{v}</option>
               ))}
             </select>
           </Field>
-          <Field label="Bowling style">
+          )}
+          {shown("bowlingStyle") && (
+            <Field label="Bowling style" required={need("bowlingStyle")}>
             <select
               className="input"
               value={form.bowlingStyle}
               onChange={(e) => set("bowlingStyle", e.target.value)}
             >
+              {need("bowlingStyle") && <option value="">Select bowling style</option>}
               {BOWLING_STYLES.map((v) => (
                 <option key={v}>{v}</option>
               ))}
             </select>
           </Field>
-          <Field label="Experience (years)">
+          )}
+          {shown("experience") && (
+            <Field label="Experience (years)" required={need("experience")}>
             <input
               className="input"
               type="number"
@@ -522,7 +594,9 @@ export default function PlayerSelfRegistration() {
               onChange={(e) => set("experience", e.target.value)}
             />
           </Field>
-          <Field label="Specialization" hint="Separate with commas">
+          )}
+          {shown("specialization") && (
+            <Field label="Specialization" hint="Separate with commas" required={need("specialization")}>
             <input
               className="input"
               placeholder="Opener, Power hitter, Fielding"
@@ -530,9 +604,50 @@ export default function PlayerSelfRegistration() {
               onChange={(e) => set("specialization", e.target.value)}
             />
           </Field>
+          )}
         </div>
 
-        <Field label="About you" hint={`${form.bio.length}/500`}>
+        {config.customFields.length > 0 && (
+          <div className="grid gap-5 sm:grid-cols-2">
+            {config.customFields.map((field) => (
+              <div key={field.id} className={field.type === "textarea" ? "sm:col-span-2" : ""}>
+                <Field label={field.label} required={field.required}>
+                  {field.type === "select" ? (
+                    <select
+                      className="input"
+                      value={form.custom[field.id] ?? ""}
+                      onChange={(e) => setCustom(field.id, e.target.value)}
+                    >
+                      <option value="">Select</option>
+                      {field.options.map((option) => (
+                        <option key={option}>{option}</option>
+                      ))}
+                    </select>
+                  ) : field.type === "textarea" ? (
+                    <textarea
+                      className="input min-h-24 resize-y"
+                      maxLength={500}
+                      value={form.custom[field.id] ?? ""}
+                      onChange={(e) => setCustom(field.id, e.target.value)}
+                    />
+                  ) : (
+                    <input
+                      className="input"
+                      type={field.type === "number" ? "number" : "text"}
+                      inputMode={field.type === "number" ? "decimal" : undefined}
+                      maxLength={field.type === "number" ? 20 : 200}
+                      value={form.custom[field.id] ?? ""}
+                      onChange={(e) => setCustom(field.id, e.target.value)}
+                    />
+                  )}
+                </Field>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {shown("bio") && (
+          <Field label="About you" hint={`${form.bio.length}/500`} required={need("bio")}>
           <textarea
             className="input min-h-28 resize-y"
             maxLength={500}
@@ -541,6 +656,7 @@ export default function PlayerSelfRegistration() {
             onChange={(e) => set("bio", e.target.value)}
           />
         </Field>
+        )}
 
         {/* Honeypot: hidden from people and screen readers, bots tend to fill it. */}
         <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
@@ -556,8 +672,8 @@ export default function PlayerSelfRegistration() {
         </div>
 
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Your mobile number is visible only to the auction organisers. Your base
-          price is set by the organiser.
+          Your mobile number is visible only to the auction organisers. Every
+          player starts bidding at the auction's opening bid.
         </p>
 
         <button type="submit" className="primary-btn w-full !py-3 text-base" disabled={submitting}>

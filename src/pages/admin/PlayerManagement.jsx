@@ -450,6 +450,18 @@ export default function PlayerManagement() {
                 {selected.bio}
               </p>
             )}
+            {selected.customFields?.length > 0 && (
+              <div className="mt-5">
+                <p className="mb-2 text-sm font-bold text-slate-900 dark:text-white">
+                  Registration answers
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {selected.customFields.map((item) => (
+                    <Info key={item.label} label={item.label} value={item.value} />
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
